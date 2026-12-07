@@ -114,8 +114,8 @@ class AsyncSubscription:
                 raise error
             return False
 
-        self._active = False
         completion = asyncio.get_running_loop().create_future()
+        self._active = False
         self._cancel_completion = completion
         self._cancel_owner = asyncio.current_task()
         try:

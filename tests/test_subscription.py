@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import unittest
+from unittest.mock import patch
 
 from flowevent.subscription import AsyncSubscription, Subscription
 
@@ -77,6 +78,23 @@ class SubscriptionTests(unittest.TestCase):
 
 
 class AsyncSubscriptionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancel_preserves_subscription_if_completion_allocation_fails(self) -> None:
+        attempts = 0
+
+        async def remove() -> None:
+            nonlocal attempts
+            attempts += 1
+
+        subscription = AsyncSubscription(1, remove)
+        with patch.object(asyncio.get_running_loop(), "create_future", side_effect=MemoryError):
+            with self.assertRaises(MemoryError):
+                await subscription.cancel()
+        self.assertTrue(subscription.active)
+        self.assertEqual(attempts, 0)
+        await subscription.cancel()
+        self.assertFalse(subscription.active)
+        self.assertEqual(attempts, 1)
+
     async def test_cancel_can_retry_after_removal_failure(self) -> None:
         attempts = 0
 
