@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import unittest
+from collections import deque
 from unittest.mock import patch
 
 from flowevent import ErrorPolicy, EventBus
@@ -13,6 +14,45 @@ from flowevent.errors import EventQueueClosedError
 
 
 class EventQueueBridgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_drop_oldest_releases_the_event_outside_the_queue_lock(self):
+        bus = EventBus[object]()
+        queue = AsyncEventQueue(bus, capacity=1, overflow="drop_oldest")
+        seen = []
+
+        class Payload:
+            def __del__(self):
+                stats = queue.stats()
+                seen.append((stats.size, stats.dropped))
+
+        replacement = object()
+        bus.publish(Payload())
+        publisher = threading.Thread(target=bus.publish, args=(replacement,), daemon=True)
+        publisher.start()
+        publisher.join(timeout=2)
+        self.assertFalse(publisher.is_alive(), "event finalizer blocked the publisher")
+
+        try:
+            self.assertEqual(seen, [(1, 1)])
+            self.assertIs(await queue.receive(), replacement)
+        finally:
+            await queue.aclose()
+            bus.close()
+
+    async def test_drop_oldest_preserves_the_previous_event_if_append_fails(self):
+        class FailingAppend(deque):
+            def append(self, _value):
+                raise MemoryError("event allocation failed")
+
+        with EventBus[int]() as bus:
+            async with AsyncEventQueue(bus, capacity=1, overflow="drop_oldest") as queue:
+                bus.publish(1)
+                queue._events = FailingAppend(queue._events)
+                rejected = bus.publish(2)
+
+                self.assertIsInstance(rejected.errors[0], MemoryError)
+                self.assertEqual(queue.stats().dropped, 0)
+                self.assertEqual(await queue.receive(), 1)
+
     async def test_event_queue_wakes_waiter_when_observer_raises(self):
         bus = EventBus[int](error_policy=ErrorPolicy.RAISE)
 

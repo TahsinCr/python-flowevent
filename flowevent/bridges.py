@@ -112,34 +112,36 @@ class AsyncEventQueue(Generic[T]):
             return self._closed
 
     def _on_event(self, event: T) -> None:
-        waiter: asyncio.Future[None] | None
+        observer = self._observer
+        evicted = None
         dropped = 0
         overflow_error = False
         accepted = True
         with self._lock:
             if self._closed:
                 return
-            if len(self._events) < self._capacity:
+            depth = len(self._events)
+            if depth < self._capacity:
                 self._events.append(event)
+                depth += 1
             elif self._overflow == "drop_newest":
                 self._dropped += 1
                 dropped = 1
                 accepted = False
             elif self._overflow == "drop_oldest":
-                self._events.popleft()
+                self._events.append(event)
+                evicted = self._events.popleft()
                 self._dropped += 1
                 dropped = 1
-                self._events.append(event)
             else:
                 self._overflow_errors += 1
                 overflow_error = True
                 accepted = False
-            waiter, self._waiter = self._waiter, None
-            loop = self._loop
-            loop_thread_id = self._loop_thread_id
-            depth = len(self._events)
+            waiter = self._waiter
+            if waiter is not None:
+                self._waiter = None
         try:
-            if (observer := self._observer) is not None:
+            if observer is not None:
                 self._record(
                     observer,
                     "event_queue.publish",
@@ -148,15 +150,17 @@ class AsyncEventQueue(Generic[T]):
                     rejected=int(overflow_error),
                 )
         finally:
-            if accepted and waiter is not None and loop is not None:
+            if waiter is not None and accepted and (loop := self._loop) is not None:
                 try:
-                    if threading.get_ident() == loop_thread_id:
+                    if threading.get_ident() == self._loop_thread_id:
                         self._wake(waiter)
                     else:
                         loop.call_soon_threadsafe(self._wake, waiter)
                 except RuntimeError:
                     # A closing loop no longer has a consumer; accepted data stays queued.
                     pass
+            # A discarded event may run application code when its last reference is released.
+            del evicted
         if overflow_error:
             raise QueueOverflowError("AsyncEventQueue capacity is full")
 
