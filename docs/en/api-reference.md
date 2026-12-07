@@ -2,7 +2,7 @@
 
 # 06 · FlowEvent API Reference
 
-Complete reference for every public class, constructor, method, dataclass, enum, and exception exported by `flowevent` (`v2.0.0`).
+Complete reference for every public class, constructor, method, dataclass, enum, and exception exported by `flowevent` (`v2.1.0`).
 
 The installed package exposes its version as `flowevent.__version__`.
 

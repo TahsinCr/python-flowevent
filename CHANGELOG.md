@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [v2.1.0] - 2026-12-07
+
 ### Added
 
 - Exercise the three installed packages together in CI.

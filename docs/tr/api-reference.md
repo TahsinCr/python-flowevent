@@ -2,7 +2,7 @@
 
 # 06 · FlowEvent API Başvuru Kartı
 
-Bu sayfa `flowevent` (`v2.0.0`) paketinden dışa aktarılan tüm public sınıfları, metot imzalarını, veri tiplerini, enum'ları ve istisna hiyerarşisini özetler.
+Bu sayfa `flowevent` (`v2.1.0`) paketinden dışa aktarılan tüm public sınıfları, metot imzalarını, veri tiplerini, enum'ları ve istisna hiyerarşisini özetler.
 
 Kurulu paketin sürümüne `flowevent.__version__` ile erişebilirsin.
 

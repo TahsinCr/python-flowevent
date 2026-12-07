@@ -61,7 +61,7 @@
 
 ```mermaid
 flowchart LR
-    FE["flowevent (v2.0.0)\nEventBus · Engine · History · AsyncEventQueue"] -->|"filtrelenen olayları dönüştür / batchle"| FP["flowpipeline\nPipeline · AsyncStream"]
+    FE["flowevent (v2.1.0)\nEventBus · Engine · History · AsyncEventQueue"] -->|"filtrelenen olayları dönüştür / batchle"| FP["flowpipeline\nPipeline · AsyncStream"]
     FE -->|"dayanıklılık / rate limit ekle"| FC["flowcoord\nRetry · Limiter · Scopes"]
 ```
 

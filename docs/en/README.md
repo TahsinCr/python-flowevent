@@ -61,7 +61,7 @@
 
 ```mermaid
 flowchart LR
-    FE["flowevent (v2.0.0)\nEventBus · Engine · History · AsyncEventQueue"] -->|"transform or batch matched events"| FP["flowpipeline\nPipeline · AsyncStream"]
+    FE["flowevent (v2.1.0)\nEventBus · Engine · History · AsyncEventQueue"] -->|"transform or batch matched events"| FP["flowpipeline\nPipeline · AsyncStream"]
     FE -->|"add retries or rate limits"| FC["flowcoord\nRetry · Limiter · Scopes"]
 ```
 
