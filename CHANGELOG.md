@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Read recent windows directly from the latest history block when possible.
 - Simplify concurrent async dispatch and avoid copying callback batches that fit in the configured concurrency limit.
 - Read single-event history windows directly and reuse complete deque snapshots when the requested window covers all retained events.
 

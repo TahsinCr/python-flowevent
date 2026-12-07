@@ -15,6 +15,12 @@ from .filtering import EventFilter, EventType, _matches_all
 T = TypeVar("T")
 
 
+def _recent_window(events: Reversible[T], limit: int) -> tuple[T, ...]:
+    recent = list(islice(reversed(events), limit))
+    recent.reverse()
+    return tuple(recent)
+
+
 def _recent_matches(
     events: Reversible[T], limit: int, matches: Callable[[T], bool]
 ) -> tuple[T, ...]:
@@ -147,6 +153,13 @@ class _Blocks(Generic[T]):
             return self.blocks[-1][-1]
         return self.head[-1]
 
+    def recent(self, limit: int) -> tuple[T, ...]:
+        if limit <= len(self.tail):
+            return tuple(self.tail[-limit:])
+        if not self.tail and self.blocks and limit <= self.block_size:
+            return self.blocks[-1][-limit:]
+        return _recent_window(self, limit)
+
     def __iter__(self) -> Iterator[T]:
         return chain(self.head, chain.from_iterable(self.blocks), self.tail)
 
@@ -262,9 +275,11 @@ class MemoryEventHistory(EventHistory[T]):
                     if limit == 1:
                         return (self._last_locked(),) if events else ()
                     if limit < len(events):
-                        recent = list(islice(reversed(events), limit))
-                        recent.reverse()
-                        return tuple(recent)
+                        return (
+                            events.recent(limit)
+                            if isinstance(events, _Blocks)
+                            else _recent_window(events, limit)
+                        )
                 if not isinstance(events, _Blocks):
                     return self._snapshot_locked()
                 unfiltered = events.capture()
