@@ -16,6 +16,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Close the unsubmitted publication coroutine when thread-safe scheduling fails.
 - Keep async subscriptions active if cancellation setup cannot allocate a completion future.
 - Release retired history payloads and snapshots outside the history lock.
 - Claim the first event loop atomically for async buses and event queues.

@@ -1049,3 +1049,19 @@ class AsyncEventBusTests(unittest.IsolatedAsyncioTestCase):
 
         await asyncio.to_thread(publish_from_thread)
         self.assertEqual(received, [9])
+
+    async def test_threadsafe_publish_releases_coroutine_on_enqueue_failure(self) -> None:
+        async with AsyncEventBus[int]() as bus:
+            operation = bus.publish(1)
+            try:
+                with (
+                    patch.object(bus, "publish", new=lambda _event: operation),
+                    patch.object(
+                        asyncio.get_running_loop(), "call_soon_threadsafe", side_effect=MemoryError
+                    ),
+                    self.assertRaises(MemoryError),
+                ):
+                    bus.publish_threadsafe(1)
+                self.assertIsNone(operation.cr_frame)
+            finally:
+                operation.close()

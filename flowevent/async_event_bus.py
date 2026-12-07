@@ -773,9 +773,11 @@ class AsyncEventBus(BaseEventBus[T]):
         operation = self.publish(event)
         try:
             return asyncio.run_coroutine_threadsafe(operation, loop)
-        except RuntimeError as exc:
+        except BaseException as exc:
             operation.close()
-            raise EventBusError("AsyncEventBus owning event loop is unavailable") from exc
+            if isinstance(exc, RuntimeError):
+                raise EventBusError("AsyncEventBus owning event loop is unavailable") from exc
+            raise
 
     async def clear(self) -> None:
         """Remove subscribers and wake waiters; retain history and schedules."""
