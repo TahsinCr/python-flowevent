@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections import deque
-from collections.abc import Awaitable, Callable, Reversible
+from collections.abc import Awaitable, Callable, Iterable, Reversible
 from concurrent.futures import Future
 from dataclasses import dataclass
 from itertools import islice
@@ -460,26 +460,23 @@ class AsyncEventBus(BaseEventBus[T]):
                     errors.append(exc)
                 else:
                     delivered += 1
-        else:
-            if self._max_concurrency is not None and 1 < self._max_concurrency < len(matched):
-                outcomes = await self._deliver_window(matched, event, self._max_concurrency)
-                delivered += self._collect_concurrent_outcomes(outcomes, errors)
-            elif self._max_concurrency is None:
-                if matched:
+        elif matched:
+            limit = self._max_concurrency
+            if limit is None or len(matched) <= limit:
+                outcomes = await asyncio.gather(
+                    *(self._deliver(subscriber, event) for subscriber in matched),
+                    return_exceptions=True,
+                )
+                delivered = self._collect_concurrent_outcomes(outcomes, errors)
+            elif limit == 1:
+                for subscriber in matched:
                     outcomes = await asyncio.gather(
-                        *(self._deliver(subscriber, event) for subscriber in matched),
-                        return_exceptions=True,
+                        self._deliver(subscriber, event), return_exceptions=True
                     )
                     delivered += self._collect_concurrent_outcomes(outcomes, errors)
             else:
-                limit = self._max_concurrency or max(1, len(matched))
-                for offset in range(0, len(matched), limit):
-                    batch = matched[offset : offset + limit]
-                    outcomes = await asyncio.gather(
-                        *(self._deliver(subscriber, event) for subscriber in batch),
-                        return_exceptions=True,
-                    )
-                    delivered += self._collect_concurrent_outcomes(outcomes, errors)
+                outcomes = await self._deliver_window(matched, event, limit)
+                delivered = self._collect_concurrent_outcomes(outcomes, errors)
 
         if errors and self._actions.on_error is not None:
             errors.extend(await self._notify_errors(event, tuple(errors)))
@@ -540,7 +537,7 @@ class AsyncEventBus(BaseEventBus[T]):
 
     @staticmethod
     def _collect_concurrent_outcomes(
-        outcomes: list[tuple[bool, Exception | None] | BaseException],
+        outcomes: Iterable[tuple[bool, Exception | None] | BaseException],
         errors: list[Exception],
     ) -> int:
         delivered = 0
