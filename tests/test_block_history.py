@@ -11,6 +11,39 @@ from flowevent import EventBus, EventFilter, MemoryEventHistory
 
 
 class BlockHistoryTests(unittest.TestCase):
+    def test_retired_payload_finalizers_can_query_history_from_another_thread(self):
+        for block_size in (None, 1):
+            for action in ("evict", "clear"):
+                for cached in (False, True):
+                    with self.subTest(block_size=block_size, action=action, cached=cached):
+                        history = MemoryEventHistory[object](1, block_size=block_size)
+                        states = []
+                        blocked = []
+                        readers = []
+
+                        class Payload:
+                            def __del__(self):
+                                reader = threading.Thread(
+                                    target=lambda: states.append(history.query()), daemon=True
+                                )
+                                readers.append(reader)
+                                reader.start()
+                                reader.join(timeout=0.5)
+                                blocked.append(reader.is_alive())
+
+                        history.append(Payload())
+                        if cached:
+                            history.query()
+                        if action == "evict":
+                            history.append("replacement")
+                        else:
+                            history.clear()
+                        for reader in readers:
+                            reader.join(timeout=2)
+                        self.assertEqual(blocked, [False])
+                        expected = ("replacement",) if action == "evict" else ()
+                        self.assertEqual(states, [expected])
+
     def test_unfiltered_single_and_full_windows_survive_eviction_and_clear(self):
         for block_size in (None, 2):
             with self.subTest(block_size=block_size):

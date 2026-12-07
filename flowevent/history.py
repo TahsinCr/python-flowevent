@@ -113,7 +113,7 @@ class _Blocks(Generic[T]):
         self.tail: list[T] = []
         self.snapshot: _BlockSnapshot[T] | None = None
 
-    def append(self, event: T) -> None:
+    def append(self, event: T) -> T | None:
         full = self.size == self.capacity
         new_head = deque(self.blocks[0]) if full and not self.head else None
         self.tail.append(event)
@@ -124,14 +124,16 @@ class _Blocks(Generic[T]):
                 self.tail.pop()
                 raise
             self.tail.clear()
+        evicted = None
         if not full:
             self.size += 1
         else:
             if new_head is not None:
                 self.head = new_head
                 self.blocks.popleft()
-            self.head.popleft()
+            evicted = self.head.popleft()
         self.snapshot = None
+        return evicted
 
     def capture(self) -> _BlockSnapshot[T]:
         if self.snapshot is None:
@@ -206,8 +208,17 @@ class MemoryEventHistory(EventHistory[T]):
 
     def append(self, event: T) -> None:
         with self._lock:
-            self._events.append(event)
+            events = self._events
+            if isinstance(events, deque):
+                snapshot = self._snapshot_cache
+                evicted = events[0] if events else None
+                events.append(event)
+            else:
+                snapshot = events.snapshot
+                evicted = events.append(event)
             self._snapshot_cache = None
+        # Payload finalizers can call back into history, including from another thread.
+        del evicted, snapshot
 
     def latest(self, event_filter: EventFilter[T] | None = None) -> T | None:
         event_type = (
@@ -272,13 +283,17 @@ class MemoryEventHistory(EventHistory[T]):
         return _recent_matches(events, limit, event_filter.matches)
 
     def clear(self) -> None:
+        replacement = (
+            deque(maxlen=self._capacity)
+            if self._block_size is None
+            else _Blocks(self._capacity, self._block_size)
+        )
         with self._lock:
             events = self._events
-            if isinstance(events, _Blocks):
-                self._events = _Blocks(events.capacity, events.block_size)
-            else:
-                events.clear()
+            snapshot = self._snapshot_cache
+            self._events = replacement
             self._snapshot_cache = None
+        del events, snapshot
 
     def __len__(self) -> int:
         with self._lock:
