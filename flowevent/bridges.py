@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Any, Generic, Literal, Protocol, TypeVar
 
 from ._callbacks import is_async_callable, synchronous_result
-from ._lifecycle import bind_running_loop
 from .base import validate_positive_capacity
 from .errors import EventQueueClosedError, QueueOverflowError
 from .event_bus import EventBus
@@ -100,10 +99,15 @@ class AsyncEventQueue(Generic[T]):
         )
 
     def _bind_loop(self) -> asyncio.AbstractEventLoop:
-        loop = bind_running_loop(self._loop, "AsyncEventQueue")
-        if self._loop_thread_id is None:
-            self._loop_thread_id = threading.get_ident()
-        self._loop = loop
+        loop = asyncio.get_running_loop()
+        if self._loop is loop:
+            return loop
+        with self._lock:
+            if self._loop is None:
+                self._loop_thread_id = threading.get_ident()
+                self._loop = loop
+            elif self._loop is not loop:
+                raise RuntimeError("AsyncEventQueue belongs to a different event loop")
         return loop
 
     @property

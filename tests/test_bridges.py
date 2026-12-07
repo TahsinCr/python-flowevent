@@ -6,14 +6,48 @@ import asyncio
 import threading
 import unittest
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from flowevent import ErrorPolicy, EventBus
+from flowevent import AsyncEventBus, ErrorPolicy, EventBus, EventBusError
 from flowevent.bridges import AsyncEventQueue
 from flowevent.errors import EventQueueClosedError
 
 
 class EventQueueBridgeTests(unittest.IsolatedAsyncioTestCase):
+    def test_async_bus_and_queue_reject_the_second_concurrent_first_binding(self):
+        for base in (AsyncEventBus, AsyncEventQueue):
+            with self.subTest(owner=base.__name__), EventBus() as sync_bus:
+                same_initial_read = threading.Barrier(2, timeout=3)
+                first_read = threading.local()
+
+                class RacingOwner(base):
+                    def __getattribute__(self, name):
+                        value = super().__getattribute__(name)
+                        if name == "_loop" and not getattr(first_read, "seen", False):
+                            first_read.seen = True
+                            same_initial_read.wait()
+                        return value
+
+                owner = RacingOwner() if base is AsyncEventBus else RacingOwner(sync_bus)
+
+                async def bind():
+                    try:
+                        owner._bind_loop()
+                    except (RuntimeError, EventBusError) as error:
+                        return str(error)
+                    return None
+
+                with ThreadPoolExecutor(max_workers=2) as workers:
+                    attempts = [workers.submit(lambda: asyncio.run(bind())) for _ in range(2)]
+                    results = [attempt.result(timeout=5) for attempt in attempts]
+
+                self.assertEqual(results.count(None), 1)
+                failure = next(result for result in results if result is not None)
+                self.assertRegex(
+                    failure, "different event loop|cannot be shared across event loops"
+                )
+
     async def test_drop_oldest_releases_the_event_outside_the_queue_lock(self):
         bus = EventBus[object]()
         queue = AsyncEventQueue(bus, capacity=1, overflow="drop_oldest")

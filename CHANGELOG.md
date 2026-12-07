@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Claim the first event loop atomically for async buses and event queues.
 - Keep drop-oldest queue eviction safe when event finalizers reenter the queue or a replacement cannot be appended.
 - Keep queue observer exceptions separate from event delivery and overflow errors.
 - Correct the bilingual guides for event delivery errors, async methods, and replay behavior.

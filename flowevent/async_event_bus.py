@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections import deque
 from collections.abc import Awaitable, Callable, Reversible
 from concurrent.futures import Future
@@ -34,6 +35,7 @@ T = TypeVar("T")
 _STABLE_EVENT_TYPES = {id(kind): kind for kind in (bool, int, float, str, bytes, tuple, type(None))}
 _TYPE_CANDIDATE_MIN = 64
 _TYPE_CANDIDATE_PATCH_LIMIT = 32
+_loop_binding_lock = threading.Lock()
 
 
 def _could_match_type(event_filter: EventFilter[T], kind: type) -> bool:
@@ -185,8 +187,12 @@ class AsyncEventBus(BaseEventBus[T]):
         loop = asyncio.get_running_loop()
         bound = self._loop
         if bound is None:
-            self._loop = loop
-        elif bound is not loop:
+            with _loop_binding_lock:
+                bound = self._loop
+                if bound is None:
+                    self._loop = loop
+                    return loop
+        if bound is not loop:
             raise EventBusError("AsyncEventBus cannot be shared across event loops")
         return loop
 
