@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file.
 
 - Exercise the three installed packages together in CI.
 
+### Changed
+
+- Read single-event history windows directly and reuse complete deque snapshots when the requested window covers all retained events.
+
 ### Fixed
 
 - Claim the first event loop atomically for async buses and event queues.

@@ -8,7 +8,6 @@ from collections import deque
 from collections.abc import Callable, Iterator, Reversible
 from itertools import chain, islice
 from operator import index
-from sys import maxsize
 from typing import Generic, TypeVar
 
 from .filtering import EventFilter, EventType, _matches_all
@@ -247,13 +246,17 @@ class MemoryEventHistory(EventHistory[T]):
         )
         if event_filter is None or _matches_all(event_filter):
             with self._lock:
+                events = self._events
                 if limit is not None:
-                    recent = list(islice(reversed(self._events), min(limit, maxsize)))
-                    recent.reverse()
-                    return tuple(recent)
-                if not isinstance(self._events, _Blocks):
+                    if limit == 1:
+                        return (self._last_locked(),) if events else ()
+                    if limit < len(events):
+                        recent = list(islice(reversed(events), limit))
+                        recent.reverse()
+                        return tuple(recent)
+                if not isinstance(events, _Blocks):
                     return self._snapshot_locked()
-                unfiltered = self._events.capture()
+                unfiltered = events.capture()
             return tuple(unfiltered)
         with self._lock:
             if limit == 1 and event_type is not None and self._events:

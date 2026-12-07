@@ -11,6 +11,23 @@ from flowevent import EventBus, EventFilter, MemoryEventHistory
 
 
 class BlockHistoryTests(unittest.TestCase):
+    def test_unfiltered_single_and_full_windows_survive_eviction_and_clear(self):
+        for block_size in (None, 2):
+            with self.subTest(block_size=block_size):
+                history = MemoryEventHistory[object](3, block_size=block_size)
+                self.assertEqual(history.query(limit=1), ())
+                for event in (1, 2, 3, None):
+                    history.append(event)
+                self.assertEqual(history.query(limit=1), (None,))
+                self.assertEqual(history.query(limit=2), (3, None))
+                snapshot = history.query(limit=1 << 100)
+                self.assertEqual(snapshot, (2, 3, None))
+                history.append(4)
+                self.assertEqual(history.query(limit=3), (3, None, 4))
+                history.clear()
+                self.assertEqual(history.query(limit=3), ())
+                self.assertEqual(snapshot, (2, 3, None))
+
     def test_integer_subclasses_use_their_numeric_capacity_and_block_size(self):
         class TaggedSize(int):
             def __eq__(self, other):
