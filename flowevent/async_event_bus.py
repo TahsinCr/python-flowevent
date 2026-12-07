@@ -166,6 +166,7 @@ class AsyncEventBus(BaseEventBus[T]):
         self._loop: asyncio.AbstractEventLoop | None = None
         self._waiters: set[asyncio.Future[T | None]] = set()
         self._schedules: dict[int, tuple[AsyncSubscription, asyncio.Task[None]]] = {}
+        self._stopping_schedules: set[int] = set()
 
     @property
     def closed(self) -> bool:
@@ -644,6 +645,15 @@ class AsyncEventBus(BaseEventBus[T]):
             return False, exc
         return True, None
 
+    def _request_schedule_cancel(self, schedule_id: int, task: asyncio.Task[None]) -> None:
+        if (
+            task is not asyncio.current_task()
+            and not task.done()
+            and schedule_id not in self._stopping_schedules
+        ):
+            self._stopping_schedules.add(schedule_id)
+            task.cancel()
+
     async def publish_every(
         self,
         event: T,
@@ -672,17 +682,20 @@ class AsyncEventBus(BaseEventBus[T]):
 
             async def cancel() -> None:
                 if task is not None and task is not asyncio.current_task():
-                    task.cancel()
+                    self._request_schedule_cancel(schedule_id, task)
                     if not started:
                         # A task cancelled before its first step skips run's finally block.
-                        await asyncio.gather(task, return_exceptions=True)
+                        await asyncio.wait((task,))
                         cleanup()
 
             subscription = AsyncSubscription(schedule_id, cancel)
 
-            def cleanup(_task: asyncio.Task[None] | None = None) -> None:
+            def cleanup(completed: asyncio.Task[None] | None = None) -> None:
                 subscription._deactivate()
                 self._schedules.pop(schedule_id, None)
+                self._stopping_schedules.discard(schedule_id)
+                if completed is not None and self._closed and not completed.cancelled():
+                    completed.exception()
 
             async def run() -> None:
                 nonlocal started
@@ -816,17 +829,14 @@ class AsyncEventBus(BaseEventBus[T]):
                 self._remove_subscriber_locked(subscription.id)
         current_task = asyncio.current_task()
         for schedule, task in schedules:
-            if task is not current_task:
-                task.cancel()
+            self._request_schedule_cancel(schedule.id, task)
             await schedule.cancel()
         pending_tasks = tuple(
             task for _schedule, task in tuple(self._schedules.values()) if task is not current_task
         )
         if pending_tasks:
-            await asyncio.gather(
-                *pending_tasks,
-                return_exceptions=True,
-            )
+            # A cancelled closer can retry without interrupting schedule cleanup.
+            await asyncio.wait(pending_tasks)
 
     async def __aenter__(self) -> AsyncEventBus[T]:
         self._bind_loop()

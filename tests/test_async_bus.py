@@ -1065,3 +1065,51 @@ class AsyncEventBusTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(operation.cr_frame)
             finally:
                 operation.close()
+
+    async def test_cancelled_close_leaves_periodic_cleanup_available_for_retry(self) -> None:
+        bus = AsyncEventBus[int]()
+        entered, cleaning, release, finished = (asyncio.Event() for _ in range(4))
+
+        async def callback(_event: int) -> None:
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await release.wait()
+                finished.set()
+
+        await bus.subscribe(callback)
+        await bus.publish_every(1, 60)
+        await asyncio.wait_for(entered.wait(), 2)
+        closing = asyncio.create_task(bus.close())
+        try:
+            await asyncio.wait_for(cleaning.wait(), 2)
+            closing.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await closing
+            self.assertTrue(bus._schedules)
+        finally:
+            release.set()
+            await asyncio.wait_for(bus.close(), 2)
+            await asyncio.gather(closing, return_exceptions=True)
+        self.assertTrue(finished.is_set())
+
+    async def test_external_close_cancels_a_self_deactivated_periodic_task(self) -> None:
+        bus = AsyncEventBus[int]()
+        deactivated, cleaned = asyncio.Event(), asyncio.Event()
+
+        async def callback(_event: int) -> None:
+            await schedule.cancel()
+            deactivated.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaned.set()
+
+        await bus.subscribe(callback)
+        schedule = await bus.publish_every(1, 60)
+        await asyncio.wait_for(deactivated.wait(), 2)
+        self.assertFalse(schedule.active)
+        await asyncio.wait_for(bus.close(), 2)
+        self.assertTrue(cleaned.is_set())
